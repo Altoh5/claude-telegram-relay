@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Lark Amp</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #181b22;
+    --line: #2a2f3a;
+    --fg: #eef0f4;
+    --dim: #8b93a3;
+    --accent: #ff7a1a;
+    --accent-fg: #1a0e00;
+    --ok: #3ddc84;
+    --warn: #ffb020;
+    --bad: #ff4d4d;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body {
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { max-width: 520px; margin: 0 auto; display: grid; gap: 14px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  h1 { font-size: 1.25rem; margin: 0; letter-spacing: .02em; }
+  .state { font-size: .8rem; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; }
+  .state.live { color: var(--ok); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 12px; }
+  label { display: grid; gap: 6px; font-size: .85rem; color: var(--dim); min-width: 0; }
+  select, input[type=range] { width: 100%; }
+  select {
+    background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 11px 10px; font: inherit; min-width: 0;
+  }
+  .power {
+    width: 100%; border: 0; border-radius: 16px; padding: 20px 16px;
+    font: 700 1.2rem system-ui, sans-serif; letter-spacing: .04em;
+    background: var(--accent); color: var(--accent-fg); cursor: pointer;
+  }
+  .power.on { background: var(--bad); color: #fff; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  .meter { height: 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; position: relative; }
+  .meter i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--ok) 0 70%, var(--warn) 70% 90%, var(--bad) 90%); }
+  .meter b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); left: 0; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .row output { font-variant-numeric: tabular-nums; color: var(--fg); }
+  .vol { display: grid; gap: 8px; }
+  .vol .big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  input[type=range] { accent-color: var(--accent); height: 36px; }
+  .mute { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font: inherit; cursor: pointer; }
+  .mute[aria-pressed=true] { background: var(--warn); color: #201400; border-color: var(--warn); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  .chip[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  .check { display: flex; align-items: center; gap: 10px; color: var(--fg); font-size: .95rem; }
+  .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+  .note { font-size: .82rem; color: var(--dim); margin: 0; }
+  .banner { border-radius: 12px; padding: 12px 14px; font-size: .9rem; }
+  .banner.warn { background: #3a2a05; border: 1px solid var(--warn); color: #ffd98a; }
+  .banner.bad { background: #3a0f0f; border: 1px solid var(--bad); color: #ffb3b3; }
+  details summary { cursor: pointer; color: var(--dim); font-size: .9rem; }
+  details[open] summary { margin-bottom: 12px; }
+  details > div { display: grid; gap: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lark Amp</h1>
+    <span class="state" id="state">Stopped</span>
+  </header>
+
+  <div class="banner warn" id="hpwarn">
+    Keep the mic away from the speaker, or wear the Lark clipped on you and stand behind the speaker line. If you hear a howl, tap Mute and lower the volume.
+  </div>
+  <div class="banner bad" id="fb" hidden></div>
+  <div class="banner bad" id="err" hidden></div>
+
+  <button class="power" id="power" type="button">START AMPLIFIER</button>
+
+  <section class="panel" aria-label="Level">
+    <div class="meter" aria-hidden="true"><i id="bar"></i><b id="peak"></b></div>
+    <div class="vol">
+      <div class="row">
+        <span class="dim">Volume</span>
+        <span class="big" id="volOut">100%</span>
+      </div>
+      <input id="vol" type="range" min="0" max="400" step="1" value="100" aria-label="Volume">
+      <div class="row">
+        <button class="mute" id="mute" type="button" aria-pressed="false">Mute</button>
+        <span class="note" id="lat">Latency: not running</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Devices">
+    <label>Microphone input
+      <select id="inSel"></select>
+    </label>
+    <label id="outWrap">Speaker output
+      <select id="outSel"></select>
+    </label>
+    <p class="note" id="outNote" hidden>This browser cannot pick an output. Connect your Bluetooth speaker in system settings and the sound follows it.</p>
+  </section>
+
+  <section class="panel" aria-label="Voice">
+    <div class="chips" role="group" aria-label="Voice preset">
+      <button class="chip" type="button" data-p="speech" aria-pressed="true">Speech</button>
+      <button class="chip" type="button" data-p="warm" aria-pressed="false">Warm</button>
+      <button class="chip" type="button" data-p="raw" aria-pressed="false">Raw</button>
+    </div>
+    <details>
+      <summary>Tone and processing</summary>
+      <div>
+        <label><span class="row"><span>Low cut</span><output id="hpOut">120 Hz</output></span>
+          <input id="hp" type="range" min="20" max="300" step="5" value="120"></label>
+        <label><span class="row"><span>Presence (clarity)</span><output id="prOut">+4 dB</output></span>
+          <input id="pr" type="range" min="-6" max="10" step="1" value="4"></label>
+        <label><span class="row"><span>Warmth</span><output id="wmOut">0 dB</output></span>
+          <input id="wm" type="range" min="-6" max="8" step="1" value="0"></label>
+        <label class="check"><input id="ec" type="checkbox" checked> Echo cancellation (helps against howl)</label>
+        <label class="check"><input id="ns" type="checkbox"> Noise suppression</label>
+        <label class="check"><input id="agc" type="checkbox"> Auto gain</label>
+        <p class="note">Changing the three checkboxes restarts the stream. The limiter is always on and keeps loud peaks from clipping the speaker.</p>
+      </div>
+    </details>
+  </section>
+
+  <p class="note">Bluetooth speakers add 100 to 250 ms of delay. For the tightest sound use a wired or USB speaker. Keep this screen open while you speak; most phones stop the mic when the app goes to the background.</p>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const el = {
+    power: $('power'), state: $('state'), bar: $('bar'), peak: $('peak'),
+    vol: $('vol'), volOut: $('volOut'), mute: $('mute'), lat: $('lat'),
+    inSel: $('inSel'), outSel: $('outSel'), outWrap: $('outWrap'), outNote: $('outNote'),
+    hp: $('hp'), pr: $('pr'), wm: $('wm'), hpOut: $('hpOut'), prOut: $('prOut'), wmOut: $('wmOut'),
+    ec: $('ec'), ns: $('ns'), agc: $('agc'), fb: $('fb'), err: $('err'), hpwarn: $('hpwarn')
+  };
+  const PRESETS = {
+    speech: { hp: 120, pr: 4, wm: 0 },
+    warm:   { hp: 90,  pr: 2, wm: 3 },
+    raw:    { hp: 20,  pr: 0, wm: 0 }
+  };
+  const KEY = 'lark-amp-v1';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+  const save = () => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        vol: el.vol.value, hp: el.hp.value, pr: el.pr.value, wm: el.wm.value,
+        ec: el.ec.checked, ns: el.ns.checked, agc: el.agc.checked,
+        inId: el.inSel.value, outId: el.outSel.value
+      }));
+    } catch (e) {}
+  };
+
+  let ctx = null, stream = null, nodes = null, running = false, muted = false;
+  let raf = 0, peakHold = 0, peakAt = 0, fbSince = 0, wake = null;
+
+  const hasSink = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+
+  function showErr(msg) { el.err.textContent = msg; el.err.hidden = !msg; }
+
+  function applyLabels() {
+    el.volOut.textContent = el.vol.value + '%';
+    el.hpOut.textContent = el.hp.value + ' Hz';
+    const s = v => (v > 0 ? '+' : '') + v + ' dB';
+    el.prOut.textContent = s(+el.pr.value);
+    el.wmOut.textContent = s(+el.wm.value);
+  }
+
+  function applyParams() {
+    applyLabels();
+    if (!nodes) return;
+    const t = ctx.currentTime;
+    nodes.hp.frequency.setTargetAtTime(+el.hp.value, t, 0.02);
+    nodes.pres.gain.setTargetAtTime(+el.pr.value, t, 0.02);
+    nodes.warm.gain.setTargetAtTime(+el.wm.value, t, 0.02);
+    nodes.vol.gain.setTargetAtTime(+el.vol.value / 100, t, 0.03);
+    nodes.out.gain.setTargetAtTime(muted ? 0 : 1, t, 0.02);
+  }
+
+  async function listDevices() {
+    let devs = [];
+    try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) {}
+    const fill = (sel, kind, wanted, fallback) => {
+      const list = devs.filter(d => d.kind === kind);
+      sel.innerHTML = '';
+      list.forEach((d, i) => {
+        const o = document.createElement('option');
+        o.value = d.deviceId;
+        o.textContent = d.label || (fallback + ' ' + (i + 1));
+        sel.appendChild(o);
+      });
+      if (!list.length) {
+        const o = document.createElement('option');
+        o.value = ''; o.textContent = 'System default';
+        sel.appendChild(o);
+      }
+      const ids = [...sel.options].map(o => o.value);
+      if (wanted && ids.includes(wanted)) sel.value = wanted;
+      else if (kind === 'audioinput') {
+        const lark = list.find(d => /lark|hollyland/i.test(d.label));
+        if (lark) sel.value = lark.deviceId;
+      }
+    };
+    fill(el.inSel, 'audioinput', el.inSel.value || saved.inId, 'Microphone');
+    fill(el.outSel, 'audiooutput', el.outSel.value || saved.outId, 'Speaker');
+    const outCount = devs.filter(d => d.kind === 'audiooutput').length;
+    const canPick = hasSink && outCount > 0;
+    el.outWrap.hidden = !canPick;
+    el.outNote.hidden = canPick;
+  }
+
+  async function start() {
+    showErr('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showErr('This browser has no microphone access. Open the page over https or from a local file in Chrome, Edge or Safari.');
+      return;
+    }
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      const audio = {
+        echoCancellation: el.ec.checked,
+        noiseSuppression: el.ns.checked,
+        autoGainControl: el.agc.checked
+      };
+      if (el.inSel.value) audio.deviceId = { exact: el.inSel.value };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio });
+      } catch (e) {
+        if (e.name === 'OverconstrainedError' && audio.deviceId) {
+          delete audio.deviceId;
+          stream = await navigator.mediaDevices.getUserMedia({ audio });
+        } else throw e;
+      }
+      await listDevices();
+      const track = stream.getAudioTracks()[0];
+      if (track && track.getSettings().deviceId) {
+        const id = track.getSettings().deviceId;
+        if ([...el.inSel.options].some(o => o.value === id)) el.inSel.value = id;
+      }
+
+      const src = ctx.createMediaStreamSource(stream);
+      const mix = ctx.createGain();            // folds a stereo receiver down to mono
+      mix.channelCount = 1; mix.channelCountMode = 'explicit'; mix.channelInterpretation = 'speakers';
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.Q.value = 0.707;
+      const warm = ctx.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 220;
+      const pres = ctx.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 3200; pres.Q.value = 0.9;
+      const vol = ctx.createGain();
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -8; lim.knee.value = 0; lim.ratio.value = 20;
+      lim.attack.value = 0.003; lim.release.value = 0.12;
+      const out = ctx.createGain();
+      const an = ctx.createAnalyser(); an.fftSize = 1024;
+      src.connect(mix).connect(hp).connect(warm).connect(pres).connect(vol).connect(lim).connect(out);
+      out.connect(ctx.destination);
+      out.connect(an);
+      nodes = { src, mix, hp, warm, pres, vol, lim, out, an, buf: new Float32Array(an.fftSize) };
+
+      if (hasSink && el.outSel.value && !el.outWrap.hidden) {
+        try { await ctx.setSinkId(el.outSel.value); } catch (e) { showErr('Could not switch to that speaker. Using the system default.'); }
+      }
+      await ctx.resume();
+      applyParams();
+      running = true;
+      setUi();
+      loop();
+      keepAwake();
+      save();
+    } catch (e) {
+      await stop();
+      const m = {
+        NotAllowedError: 'Microphone blocked. Allow microphone access for this page in your browser settings, then try again.',
+        NotFoundError: 'No microphone found. Plug in the Lark M3 receiver and try again.',
+        NotReadableError: 'The microphone is in use by another app. Close it and try again.'
+      };
+      showErr(m[e.name] || ('Could not start: ' + (e.message || e.name)));
+    }
+  }
+
+  async function stop() {
+    running = false;
+    cancelAnimationFrame(raf);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (ctx) { try { await ctx.close(); } catch (e) {} }
+    if (wake) { try { await wake.release(); } catch (e) {} wake = null; }
+    stream = null; ctx = null; nodes = null;
+    el.fb.hidden = true; fbSince = 0;
+    setUi();
+  }
+
+  function setUi() {
+    el.power.textContent = running ? 'STOP' : 'START AMPLIFIER';
+    el.power.classList.toggle('on', running);
+    el.state.textContent = running ? (muted ? 'Muted' : 'Live') : 'Stopped';
+    el.state.classList.toggle('live', running && !muted);
+    if (!running) { el.bar.style.width = '0'; el.peak.style.left = '0'; el.lat.textContent = 'Latency: not running'; }
+  }
+
+  function loop() {
+    if (!running || !nodes) return;
+    const { an, buf, lim } = nodes;
+    an.getFloatTimeDomainData(buf);
+    let sum = 0, pk = 0;
+    for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); sum += a * a; if (a > pk) pk = a; }
+    const rms = Math.sqrt(sum / buf.length);
+    const db = 20 * Math.log10(rms || 1e-6);
+    const pct = Math.max(0, Math.min(1, (db + 60) / 60));
+    el.bar.style.width = (pct * 100) + '%';
+    const now = performance.now();
+    if (pct >= peakHold || now - peakAt > 900) { peakHold = pct; peakAt = now; }
+    el.peak.style.left = 'calc(' + (peakHold * 100) + '% - 2px)';
+
+    // Feedback watch: a limiter pinned down while the output stays loud means a loop.
+    const red = typeof lim.reduction === 'number' ? lim.reduction : lim.reduction && lim.reduction.value;
+    if (!muted && red < -9 && db > -30) {
+      if (!fbSince) fbSince = now;
+      if (now - fbSince > 1200) {
+        el.fb.textContent = 'Possible feedback howl. Lower the volume, move the mic away from the speaker, or turn the speaker away from you.';
+        el.fb.hidden = false;
+      }
+    } else { fbSince = 0; el.fb.hidden = true; }
+
+    if (Math.floor(now / 500) !== loop.t) {
+      loop.t = Math.floor(now / 500);
+      const base = (ctx.baseLatency || 0) * 1000;
+      const outL = (ctx.outputLatency || 0) * 1000;
+      const total = Math.round(base + outL);
+      el.lat.textContent = 'Latency: about ' + (total || '?') + ' ms before the speaker';
+    }
+    raf = requestAnimationFrame(loop);
+  }
+
+  async function keepAwake() {
+    try {
+      if ('wakeLock' in navigator && !wake) {
+        wake = await navigator.wakeLock.request('screen');
+        wake.addEventListener('release', () => { wake = null; });
+      }
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && running) { keepAwake(); if (ctx && ctx.state !== 'running') ctx.resume(); }
+  });
+
+  async function restart() { if (running) { await stop(); await start(); } }
+
+  // wiring
+  el.power.addEventListener('click', () => running ? stop() : start());
+  el.mute.addEventListener('click', () => {
+    muted = !muted;
+    el.mute.setAttribute('aria-pressed', String(muted));
+    el.mute.textContent = muted ? 'Unmute' : 'Mute';
+    applyParams(); setUi();
+  });
+  ['vol', 'hp', 'pr', 'wm'].forEach(k => el[k].addEventListener('input', () => {
+    applyParams();
+    if (k !== 'vol') document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', 'false'));
+    save();
+  }));
+  document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+    const p = PRESETS[c.dataset.p];
+    el.hp.value = p.hp; el.pr.value = p.pr; el.wm.value = p.wm;
+    document.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === c)));
+    applyParams(); save();
+  }));
+  el.inSel.addEventListener('change', () => { save(); restart(); });
+  el.outSel.addEventListener('change', async () => {
+    save();
+    if (ctx && hasSink) { try { await ctx.setSinkId(el.outSel.value); showErr(''); } catch (e) { showErr('Could not switch to that speaker.'); } }
+  });
+  ['ec', 'ns', 'agc'].forEach(k => el[k].addEventListener('change', () => { save(); restart(); }));
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', () => listDevices());
+  }
+
+  // restore saved settings
+  if (saved.vol) el.vol.value = saved.vol;
+  if (saved.hp) el.hp.value = saved.hp;
+  if (saved.pr !== undefined) el.pr.value = saved.pr;
+  if (saved.wm !== undefined) el.wm.value = saved.wm;
+  if (saved.ec !== undefined) el.ec.checked = saved.ec;
+  if (saved.ns !== undefined) el.ns.checked = saved.ns;
+  if (saved.agc !== undefined) el.agc.checked = saved.agc;
+  applyLabels();
+  listDevices();
+})();
+</script>
+</body>
+</html>
